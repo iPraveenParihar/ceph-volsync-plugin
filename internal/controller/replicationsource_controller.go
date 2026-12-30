@@ -45,6 +45,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	cephpluginmover "github.com/RamenDR/ceph-volsync-plugin/internal/mover"
+	cephmover "github.com/RamenDR/ceph-volsync-plugin/internal/mover/ceph"
+	"github.com/RamenDR/ceph-volsync-plugin/internal/util"
 )
 
 const (
@@ -57,6 +59,8 @@ type ReplicationSourceReconciler struct {
 	Log           logr.Logger
 	Scheme        *runtime.Scheme
 	EventRecorder record.EventRecorder
+	// TrustedNamespaces are the only namespaces whose objects are served.
+	TrustedNamespaces *util.TrustedNamespaces
 }
 
 type rsMachine struct {
@@ -109,12 +113,31 @@ func (r *ReplicationSourceReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, nil
 	}
 
+	if instance.Spec.External == nil || !cephmover.IsCephProvider(instance.Spec.External.Provider) {
+		logger.Info("No mover found for ReplicationSource, skipping reconciliation")
+		return ctrl.Result{}, nil
+	}
+
 	if instance.Status == nil {
 		instance.Status = &volsyncv1alpha1.ReplicationSourceStatus{}
 	}
 
+	// Only serve namespaces an admin has listed. Revoke any previously
+	// created mover resources (Ceph secret copies, privileged SA/RBAC,
+	// running Jobs) and create nothing new otherwise.
+	if reason := r.TrustedNamespaces.UntrustedReason(instance.GetNamespace()); reason != "" {
+		logger.Info("Ignoring ReplicationSource in untrusted namespace", "reason", reason)
+		if err := cleanupUntrustedResources(ctx, r.Client, logger, instance, false); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, markUntrusted(ctx, r.Client, r.EventRecorder,
+			instance, &instance.Status.Conditions, reason)
+	}
+
+	// Trusted namespaces get the privileged mover (the SCC is required
+	// for hostNetwork and spc_t).
 	rsm, err := newRSMachine(instance, r.Client, logger,
-		record.NewEventRecorderAdapter(mover.NewEventRecorderLogger(r.EventRecorder)))
+		record.NewEventRecorderAdapter(mover.NewEventRecorderLogger(r.EventRecorder)), true)
 
 	if rsm == nil {
 		logger.Info("No mover found for ReplicationSource, skipping reconciliation")
@@ -244,8 +267,8 @@ func rsHasMover(rs *volsyncv1alpha1.ReplicationSource) bool {
 }
 
 func newRSMachine(rs *volsyncv1alpha1.ReplicationSource, c client.Client,
-	l logr.Logger, er events.EventRecorder) (*rsMachine, error) {
-	dataMover, err := cephpluginmover.GetSourceMoverFromCatalog(c, l, er, rs, true)
+	l logr.Logger, er events.EventRecorder, privileged bool) (*rsMachine, error) {
+	dataMover, err := cephpluginmover.GetSourceMoverFromCatalog(c, l, er, rs, privileged)
 	if err != nil {
 		return nil, err
 	}

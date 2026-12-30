@@ -63,6 +63,10 @@ spec:
           value: CEPH_CSI_CONFIG_NAME_PLACEHOLDER
         - name: CEPH_CSI_CONFIG_NAMESPACE
           value: CEPH_CSI_CONFIG_NAMESPACE_PLACEHOLDER
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         ports: []
         securityContext:
           allowPrivilegeEscalation: false

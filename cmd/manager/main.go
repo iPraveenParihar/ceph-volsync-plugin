@@ -48,6 +48,7 @@ import (
 
 	"github.com/RamenDR/ceph-volsync-plugin/internal/controller"
 	cephMover "github.com/RamenDR/ceph-volsync-plugin/internal/mover/ceph"
+	"github.com/RamenDR/ceph-volsync-plugin/internal/util"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -301,6 +302,20 @@ func main() {
 
 	initPodLogsClient(cfg)
 
+	// The operator namespace is always trusted.
+	trustedNamespaces, err := util.TrustedNamespacesFromEnv(os.Getenv("POD_NAMESPACE"))
+	if err != nil {
+		setupLog.Error(err, "unable to determine the trusted namespaces")
+		os.Exit(1)
+	}
+	if trustedNamespaces.TrustAll() {
+		setupLog.Info("CEPH_VOLSYNC_TRUSTED_NAMESPACES is not set; " +
+			"serving ReplicationSource/Destination objects in all namespaces")
+	} else {
+		setupLog.Info("ReplicationSource/Destination objects are only served in the trusted namespaces",
+			"namespaces", trustedNamespaces.List())
+	}
+
 	if err = (&controller.ReplicationSourceReconciler{
 		Client: mgr.GetClient(),
 		Log: ctrl.Log.WithName("controllers").
@@ -308,6 +323,7 @@ func main() {
 		Scheme: mgr.GetScheme(),
 		EventRecorder: mgr.GetEventRecorderFor(
 			"replicationsource-controller"),
+		TrustedNamespaces: trustedNamespaces,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller",
 			"controller", "ReplicationSource")
@@ -320,6 +336,7 @@ func main() {
 		Scheme: mgr.GetScheme(),
 		EventRecorder: mgr.GetEventRecorderFor(
 			"replicationdestination-controller"),
+		TrustedNamespaces: trustedNamespaces,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller",
 			"controller", "ReplicationDestination")

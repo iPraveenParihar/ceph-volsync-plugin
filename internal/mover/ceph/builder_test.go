@@ -259,3 +259,20 @@ func TestFromDestination_CephFS(t *testing.T) {
 		t.Error("isSource = true, want false")
 	}
 }
+
+func TestIsCephProvider(t *testing.T) {
+	cases := map[string]bool{
+		"rbd.csi.ceph.com":                      true,
+		"openshift-storage.rbd.csi.ceph.com":    true,
+		"openshift-storage.cephfs.csi.ceph.com": true,
+		"nfs.csi.ceph.com":                      true,
+		"nvmeof.csi.ceph.com":                   true,
+		"example.com/other":                     false,
+		"":                                      false,
+	}
+	for provider, want := range cases {
+		if got := IsCephProvider(provider); got != want {
+			t.Errorf("IsCephProvider(%q) = %v, want %v", provider, got, want)
+		}
+	}
+}

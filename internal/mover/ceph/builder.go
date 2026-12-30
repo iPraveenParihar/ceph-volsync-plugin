@@ -137,6 +137,26 @@ func (rb *Builder) getCephContainerImage() string {
 	return rb.viper.GetString(cephContainerImageFlag)
 }
 
+// moverTypeForProvider maps a CSI provider name to a mover type.
+func moverTypeForProvider(provider string) (constant.MoverType, bool) {
+	switch {
+	case strings.HasSuffix(provider, cephfsProviderName),
+		strings.HasSuffix(provider, nfsProviderName):
+		return constant.MoverCephFS, true
+	case strings.HasSuffix(provider, rbdProviderName),
+		strings.HasSuffix(provider, nvmeofProviderName):
+		return constant.MoverRBD, true
+	}
+	return "", false
+}
+
+// IsCephProvider reports whether this plugin handles the provider.
+// Controllers call it before the trust check so non-Ceph objects stay ignored.
+func IsCephProvider(provider string) bool {
+	_, ok := moverTypeForProvider(provider)
+	return ok
+}
+
 // FromSource constructs a Mover for a ReplicationSource CR.
 // Returns (nil, nil) if the CR does not belong to a supported Ceph CSI provider.
 func (rb *Builder) FromSource(cl client.Client, logger logr.Logger,
@@ -146,15 +166,8 @@ func (rb *Builder) FromSource(cl client.Client, logger logr.Logger,
 	if source.Spec.External == nil {
 		return nil, nil
 	}
-	provider := source.Spec.External.Provider
-	var mt constant.MoverType
-	if strings.HasSuffix(provider, cephfsProviderName) ||
-		strings.HasSuffix(provider, nfsProviderName) {
-		mt = constant.MoverCephFS
-	} else if strings.HasSuffix(provider, rbdProviderName) ||
-		strings.HasSuffix(provider, nvmeofProviderName) {
-		mt = constant.MoverRBD
-	} else {
+	mt, ok := moverTypeForProvider(source.Spec.External.Provider)
+	if !ok {
 		return nil, nil
 	}
 
@@ -256,15 +269,8 @@ func (rb *Builder) FromDestination(cl client.Client, logger logr.Logger,
 	if destination.Spec.External == nil {
 		return nil, nil
 	}
-	provider := destination.Spec.External.Provider
-	var mt constant.MoverType
-	if strings.HasSuffix(provider, cephfsProviderName) ||
-		strings.HasSuffix(provider, nfsProviderName) {
-		mt = constant.MoverCephFS
-	} else if strings.HasSuffix(provider, rbdProviderName) ||
-		strings.HasSuffix(provider, nvmeofProviderName) {
-		mt = constant.MoverRBD
-	} else {
+	mt, ok := moverTypeForProvider(destination.Spec.External.Provider)
+	if !ok {
 		return nil, nil
 	}
 

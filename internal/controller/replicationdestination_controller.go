@@ -39,6 +39,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 
 	cephpluginmover "github.com/RamenDR/ceph-volsync-plugin/internal/mover"
+	cephmover "github.com/RamenDR/ceph-volsync-plugin/internal/mover/ceph"
+	"github.com/RamenDR/ceph-volsync-plugin/internal/util"
 )
 
 // ReplicationDestinationReconciler reconciles a ReplicationDestination object
@@ -47,6 +49,8 @@ type ReplicationDestinationReconciler struct {
 	Log           logr.Logger
 	Scheme        *runtime.Scheme
 	EventRecorder record.EventRecorder
+	// TrustedNamespaces are the only namespaces whose objects are served.
+	TrustedNamespaces *util.TrustedNamespaces
 }
 
 type rdMachine struct {
@@ -101,8 +105,25 @@ func (r *ReplicationDestinationReconciler) Reconcile(ctx context.Context, req ct
 		return ctrl.Result{}, nil
 	}
 
+	if instance.Spec.External == nil || !cephmover.IsCephProvider(instance.Spec.External.Provider) {
+		logger.Info("No mover found for ReplicationDestination, skipping reconciliation")
+		return ctrl.Result{}, nil
+	}
+
 	if instance.Status == nil {
 		instance.Status = &volsyncv1alpha1.ReplicationDestinationStatus{}
+	}
+
+	// Only serve namespaces an admin has listed. Revoke any previously
+	// created mover resources (Ceph secret copies, privileged SA/RBAC,
+	// running Jobs) and create nothing new otherwise.
+	if reason := r.TrustedNamespaces.UntrustedReason(instance.GetNamespace()); reason != "" {
+		logger.Info("Ignoring ReplicationDestination in untrusted namespace", "reason", reason)
+		if err := cleanupUntrustedResources(ctx, r.Client, logger, instance, true); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, markUntrusted(ctx, r.Client, r.EventRecorder,
+			instance, &instance.Status.Conditions, reason)
 	}
 
 	var result ctrl.Result
@@ -114,8 +135,10 @@ func (r *ReplicationDestinationReconciler) Reconcile(ctx context.Context, req ct
 		return result, err
 	}
 
+	// Trusted namespaces get the privileged mover (the SCC is required
+	// for hostNetwork and spc_t).
 	rdm, err := newRDMachine(instance, r.Client, logger,
-		record.NewEventRecorderAdapter(mover.NewEventRecorderLogger(r.EventRecorder)))
+		record.NewEventRecorderAdapter(mover.NewEventRecorderLogger(r.EventRecorder)), true)
 
 	// No method found
 	if rdm == nil {
@@ -166,8 +189,8 @@ func rdHasMover(rd *volsyncv1alpha1.ReplicationDestination) bool {
 }
 
 func newRDMachine(rd *volsyncv1alpha1.ReplicationDestination, c client.Client,
-	l logr.Logger, er events.EventRecorder) (*rdMachine, error) {
-	dataMover, err := cephpluginmover.GetDestinationMoverFromCatalog(c, l, er, rd, true)
+	l logr.Logger, er events.EventRecorder, privileged bool) (*rdMachine, error) {
+	dataMover, err := cephpluginmover.GetDestinationMoverFromCatalog(c, l, er, rd, privileged)
 	if err != nil {
 		return nil, err
 	}

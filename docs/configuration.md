@@ -59,6 +59,8 @@ Set on the manager Deployment. Override defaults via kustomize patches on the ma
 | `MOVER_IMAGE` | `quay.io/ramendr/ceph-volsync-plugin-mover:latest` | Override mover container image |
 | `CEPH_CSI_CONFIG_NAME` | `ceph-csi-config` | ConfigMap name for Ceph cluster config discovery |
 | `CEPH_CSI_CONFIG_NAMESPACE` | `rook-ceph` | Namespace of the Ceph CSI ConfigMap |
+| `CEPH_VOLSYNC_TRUSTED_NAMESPACES` | _(unset)_ | Optional comma separated namespaces whose ReplicationSource/Destination objects are served, in addition to the operator namespace. Unset (default) trusts all namespaces; empty (`""`) trusts only the operator namespace. See [Trusted namespaces](user-guide.md#trusted-namespaces) |
+| `POD_NAMESPACE` | set from the downward API | Operator namespace; always trusted |
 
 ---
 

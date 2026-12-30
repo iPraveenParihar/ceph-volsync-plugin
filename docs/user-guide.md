@@ -66,6 +66,57 @@ By default this deploys to the `ceph-volsync` namespace.
 On OpenShift, the operator automatically creates a privileged SCC
 (`ceph-volsync-plugin-privileged-mover`) required by mover pods.
 
+#### Trusted namespaces
+
+By default, `CEPH_VOLSYNC_TRUSTED_NAMESPACES` is not set and the operator
+serves `ReplicationSource` and `ReplicationDestination` objects in all
+namespaces. To restrict which namespaces are served, set
+`CEPH_VOLSYNC_TRUSTED_NAMESPACES` on the manager Deployment (or inject it via
+OLM / a downstream operator):
+
+- **Unset (default):** trusts all namespaces.
+- **Set to empty (`""`):** trusts no additional namespaces (only the operator
+  namespace from `POD_NAMESPACE`).
+- **Set to a comma-separated list** (e.g. `app-1,app-2`): trusts the listed
+  namespaces plus the operator namespace. With Ramen, list every DR-protected
+  application namespace.
+
+When `CEPH_VOLSYNC_TRUSTED_NAMESPACES` is set, objects in untrusted namespaces
+are ignored: no mover resources are created, any existing operator-owned mover
+resources (Jobs, Secrets, ConfigMaps, Services, NetworkPolicies,
+ServiceAccounts, Roles, and RoleBindings) for those objects are removed, and
+their `Synchronizing` condition is set to `False` with reason
+`NamespaceNotTrusted`, together with a Warning event. The variable is read at
+startup; changing it restarts the operator Pod, which then reconciles every
+object again.
+
+To configure it on an existing deployment:
+
+```console
+kubectl -n ceph-volsync set env deployment/ceph-volsync-plugin-operator-controller-manager \
+  CEPH_VOLSYNC_TRUSTED_NAMESPACES=app-1,app-2
+```
+
+For an OLM installation, set the variable in the `Subscription`:
+
+```yaml
+spec:
+  config:
+    env:
+      - name: CEPH_VOLSYNC_TRUSTED_NAMESPACES
+        value: app-1,app-2
+```
+
+> **Warning:** mover pods in a trusted namespace receive a copy of the Ceph CSI
+> provisioner credentials and run with the privileged mover SCC. Anyone who can
+> read Secrets or exec into pods in that namespace can use them. Only trust
+> namespaces that are restricted to cluster administrators or DR automation.
+>
+> When enabling `CEPH_VOLSYNC_TRUSTED_NAMESPACES` on an existing deployment or
+> removing a namespace from the list, rotate the Ceph CSI provisioner
+> credentials (e.g. `userKey`), because copies previously created in untrusted
+> namespaces may already have been read.
+
 #### CSI ConfigMap requirement
 
 The operator needs to read the `ceph-csi-config` ConfigMap to discover Ceph cluster

@@ -132,6 +132,10 @@ make deploy \
   CEPH_CSI_CONFIG_NAMESPACE=my-ceph-namespace
 ```
 
+To restrict which namespaces the operator serves, set
+`CEPH_VOLSYNC_TRUSTED_NAMESPACES` on the manager Deployment. See
+[Trusted namespaces](docs/user-guide.md#trusted-namespaces).
+
 ### Configure replication
 
 Ceph credentials are automatically obtained from the CSI provisioner secret
@@ -207,6 +211,7 @@ Set these in `spec.external.parameters` on both `ReplicationSource` and `Replica
 | `MOVER_IMAGE` | `quay.io/ramendr/ceph-volsync-plugin-mover:latest` | Override the mover container image |
 | `CEPH_CSI_CONFIG_NAME` | `ceph-csi-config` | ConfigMap name for Ceph CSI cluster config |
 | `CEPH_CSI_CONFIG_NAMESPACE` | `rook-ceph` | Namespace of the Ceph CSI config ConfigMap |
+| `CEPH_VOLSYNC_TRUSTED_NAMESPACES` | _(unset)_ | Optional comma separated namespaces whose ReplicationSource/Destination objects are served, in addition to the operator namespace. Unset (default) trusts all namespaces; empty (`""`) trusts only the operator namespace. See [Trusted namespaces](docs/user-guide.md#trusted-namespaces) |
 
 See [docs/configuration.md](docs/configuration.md) for the full reference including mover environment variables and manager CLI flags.
 
